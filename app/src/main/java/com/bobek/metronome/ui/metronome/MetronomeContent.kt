@@ -36,14 +36,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -55,11 +54,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -68,13 +67,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.bobek.metronome.ComposeMetronomeViewModel
 import com.bobek.metronome.IMetronomeViewModel
+import com.bobek.metronome.ComposeMetronomeViewModel
 import com.bobek.metronome.R
 import com.bobek.metronome.data.Beats
 import com.bobek.metronome.data.Subdivisions
@@ -98,6 +99,8 @@ fun MetronomeContent(viewModel: IMetronomeViewModel = ComposeMetronomeViewModel(
 
 @Composable
 private fun LandscapeContent(viewModel: IMetronomeViewModel) {
+    var fiveStepTempoChange by rememberSaveable { mutableStateOf(false) }
+
     Row(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -139,6 +142,7 @@ private fun LandscapeContent(viewModel: IMetronomeViewModel) {
                     ) {
                         DecrementTempoButton(
                             viewModel = viewModel,
+                            fiveStepTempoChange = fiveStepTempoChange,
                             modifier = Modifier.metronomeButtonSize(),
                             iconSize = dimensionResource(R.dimen.button_icon_size)
                         )
@@ -149,6 +153,7 @@ private fun LandscapeContent(viewModel: IMetronomeViewModel) {
                     ) {
                         IncrementTempoButton(
                             viewModel = viewModel,
+                            fiveStepTempoChange = fiveStepTempoChange,
                             modifier = Modifier.metronomeButtonSize(),
                             iconSize = dimensionResource(R.dimen.button_icon_size)
                         )
@@ -163,12 +168,19 @@ private fun LandscapeContent(viewModel: IMetronomeViewModel) {
                 ) {
                     Box(
                         modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterEnd
+                        contentAlignment = Alignment.CenterStart
                     ) {
                         TapTempoButton(
                             viewModel = viewModel,
                             modifier = Modifier.metronomeButtonSize(),
                             iconSize = dimensionResource(R.dimen.button_icon_size)
+                        )
+                        TempoStepToggleButton(
+                            fiveStepTempoChange = fiveStepTempoChange,
+                            onFiveStepTempoChange = { fiveStepTempoChange = it },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .metronomeHalfButtonSize()
                         )
                     }
                     Box(
@@ -189,6 +201,8 @@ private fun LandscapeContent(viewModel: IMetronomeViewModel) {
 
 @Composable
 private fun PortraitContent(viewModel: IMetronomeViewModel) {
+    var fiveStepTempoChange by rememberSaveable { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -214,7 +228,8 @@ private fun PortraitContent(viewModel: IMetronomeViewModel) {
             horizontalArrangement = Arrangement.spacedBy(
                 dimensionResource(R.dimen.general_spacing),
                 Alignment.CenterHorizontally
-            )
+            ),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier.weight(1f),
@@ -222,6 +237,7 @@ private fun PortraitContent(viewModel: IMetronomeViewModel) {
             ) {
                 DecrementTempoButton(
                     viewModel = viewModel,
+                    fiveStepTempoChange = fiveStepTempoChange,
                     modifier = Modifier.metronomeButtonSize(),
                     iconSize = dimensionResource(R.dimen.button_icon_size)
                 )
@@ -242,6 +258,7 @@ private fun PortraitContent(viewModel: IMetronomeViewModel) {
             ) {
                 IncrementTempoButton(
                     viewModel = viewModel,
+                    fiveStepTempoChange = fiveStepTempoChange,
                     modifier = Modifier.metronomeButtonSize(),
                     iconSize = dimensionResource(R.dimen.button_icon_size)
                 )
@@ -251,12 +268,24 @@ private fun PortraitContent(viewModel: IMetronomeViewModel) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(dimensionResource(R.dimen.button_height))
                 .padding(top = dimensionResource(R.dimen.general_spacing)),
             horizontalArrangement = Arrangement.spacedBy(
                 dimensionResource(R.dimen.general_spacing),
                 Alignment.CenterHorizontally
-            )
+            ),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                TempoStepToggleButton(
+                    fiveStepTempoChange = fiveStepTempoChange,
+                    onFiveStepTempoChange = { fiveStepTempoChange = it },
+                    modifier = Modifier.metronomeHalfButtonSize()
+                )
+            }
             Box(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.Center
@@ -267,6 +296,7 @@ private fun PortraitContent(viewModel: IMetronomeViewModel) {
                     iconSize = dimensionResource(R.dimen.button_icon_size)
                 )
             }
+            Box(modifier = Modifier.weight(1f))
         }
     }
 }
@@ -457,15 +487,18 @@ private fun TapTempoButton(
 @Composable
 private fun IncrementTempoButton(
     viewModel: IMetronomeViewModel,
+    fiveStepTempoChange: Boolean,
     modifier: Modifier = Modifier,
     iconSize: Dp = Dp.Unspecified
 ) {
     TempoActionButton(
         modifier = modifier,
-        imageVector = Icons.Filled.Add,
+        label = if (fiveStepTempoChange) "+5" else "+",
         iconSize = iconSize,
         contentDescription = stringResource(R.string.increment_tempo_button_description),
-        onClick = { viewModel.changeTempo(1) },
+        onClick = {
+            if (fiveStepTempoChange) viewModel.changeTempoByStep(5) else viewModel.changeTempo(1)
+        },
         onLongClick = { viewModel.changeTempo(10) }
     )
 }
@@ -473,22 +506,25 @@ private fun IncrementTempoButton(
 @Composable
 private fun DecrementTempoButton(
     viewModel: IMetronomeViewModel,
+    fiveStepTempoChange: Boolean,
     modifier: Modifier = Modifier,
     iconSize: Dp = Dp.Unspecified
 ) {
     TempoActionButton(
         modifier = modifier,
-        imageVector = Icons.Filled.Remove,
+        label = if (fiveStepTempoChange) "-5" else "-",
         iconSize = iconSize,
         contentDescription = stringResource(R.string.decrement_tempo_button_description),
-        onClick = { viewModel.changeTempo(-1) },
+        onClick = {
+            if (fiveStepTempoChange) viewModel.changeTempoByStep(-5) else viewModel.changeTempo(-1)
+        },
         onLongClick = { viewModel.changeTempo(-10) }
     )
 }
 
 @Composable
 private fun TempoActionButton(
-    imageVector: ImageVector,
+    label: String,
     iconSize: Dp,
     contentDescription: String,
     modifier: Modifier = Modifier,
@@ -498,8 +534,10 @@ private fun TempoActionButton(
     val interactionSource = remember { MutableInteractionSource() }
     val viewConfiguration = LocalViewConfiguration.current
     val hapticFeedback = LocalHapticFeedback.current
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
 
-    LaunchedEffect(interactionSource) {
+    LaunchedEffect(interactionSource, viewConfiguration, hapticFeedback) {
         var isLongClick = false
 
         interactionSource.interactions.collectLatest { interaction ->
@@ -509,12 +547,12 @@ private fun TempoActionButton(
                     delay(viewConfiguration.longPressTimeoutMillis)
                     isLongClick = true
                     hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
+                    currentOnLongClick()
                 }
 
                 is PressInteraction.Release -> {
                     if (isLongClick.not()) {
-                        onClick()
+                        currentOnClick()
                     }
                 }
 
@@ -531,12 +569,56 @@ private fun TempoActionButton(
         shape = metronomeButtonShape(),
         interactionSource = interactionSource
     ) {
-        Icon(
-            imageVector = imageVector,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(iconSize)
-        )
+        Box(
+            modifier = Modifier
+                .size(iconSize)
+                .semantics { this.contentDescription = contentDescription },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.headlineSmall
+            )
+        }
     }
+}
+
+@Composable
+private fun TempoStepToggleButton(
+    fiveStepTempoChange: Boolean,
+    onFiveStepTempoChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (fiveStepTempoChange) {
+        FilledIconButton(
+            onClick = { onFiveStepTempoChange(false) },
+            modifier = modifier,
+            shape = metronomeButtonShape(),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+            )
+        ) {
+            TempoStepToggleButtonLabel()
+        }
+    } else {
+        FilledTonalIconButton(
+            onClick = { onFiveStepTempoChange(true) },
+            modifier = modifier,
+            shape = metronomeButtonShape()
+        ) {
+            TempoStepToggleButtonLabel()
+        }
+    }
+}
+
+@Composable
+private fun TempoStepToggleButtonLabel() {
+    Text(
+        text = "±5",
+        style = MaterialTheme.typography.titleMedium
+    )
 }
 
 @Composable
@@ -548,3 +630,10 @@ private fun Modifier.metronomeButtonSize(): Modifier = this
     .widthIn(Dp.Unspecified, dimensionResource(R.dimen.button_width))
     .heightIn(Dp.Unspecified, dimensionResource(R.dimen.button_height))
     .fillMaxSize()
+
+@Composable
+private fun Modifier.metronomeHalfButtonSize(): Modifier = this
+    .size(
+        width = dimensionResource(R.dimen.button_width) / 2,
+        height = dimensionResource(R.dimen.button_height) / 2
+    )

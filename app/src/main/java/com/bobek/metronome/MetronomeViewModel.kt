@@ -57,6 +57,7 @@ interface IMetronomeViewModel {
     fun getTempoFlow(): StateFlow<Tempo>
     fun setTempo(tempo: Tempo)
     fun changeTempo(delta: Int)
+    fun changeTempoByStep(step: Int)
     fun tapTempo()
     fun getEmphasizeFirstBeatFlow(): StateFlow<Boolean>
     fun setEmphasizeFirstBeat(emphasizeFirstBeat: Boolean)
@@ -209,8 +210,26 @@ class MetronomeViewModel @Inject constructor(
     }
 
     override fun changeTempo(delta: Int) {
-        val tempoValue = tempoFlow.value.value + delta
+        updateTempo(tempoFlow.value.value + delta)
+    }
 
+    override fun changeTempoByStep(step: Int) {
+        require(step != 0) { "step must not be 0" }
+
+        val currentTempoValue = tempoFlow.value.value
+        val stepSize = kotlin.math.abs(step)
+        val remainder = currentTempoValue % stepSize
+        val tempoValue = when {
+            step > 0 && remainder == 0 -> currentTempoValue + stepSize
+            step > 0 -> currentTempoValue + stepSize - remainder
+            remainder == 0 -> currentTempoValue - stepSize
+            else -> currentTempoValue - remainder
+        }
+
+        updateTempo(tempoValue)
+    }
+
+    private fun updateTempo(tempoValue: Int) {
         tempoFlow.value = when {
             tempoValue < Tempo.MIN_VALUE -> Tempo(Tempo.MIN_VALUE)
             tempoValue > Tempo.MAX_VALUE -> Tempo(Tempo.MAX_VALUE)
@@ -345,6 +364,7 @@ class ComposeMetronomeViewModel(
     override fun getTempoFlow(): StateFlow<Tempo> = MutableStateFlow(tempo)
     override fun setTempo(tempo: Tempo) = Unit
     override fun changeTempo(delta: Int) = Unit
+    override fun changeTempoByStep(step: Int) = Unit
     override fun tapTempo() = Unit
     override fun getEmphasizeFirstBeatFlow(): StateFlow<Boolean> = MutableStateFlow(emphasizeFirstBeat)
     override fun setEmphasizeFirstBeat(emphasizeFirstBeat: Boolean) = Unit

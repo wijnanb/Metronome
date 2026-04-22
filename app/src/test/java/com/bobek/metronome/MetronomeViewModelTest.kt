@@ -204,6 +204,54 @@ class MetronomeViewModelTest {
         assertEquals(Tempo.MAX_VALUE, viewModel.getTempoFlow().value.value)
     }
 
+    @Test
+    fun changeTempoByStepIncreasesToNextMultiple() {
+        val viewModel = createViewModel()
+        viewModel.setTempo(Tempo(81))
+        viewModel.changeTempoByStep(5)
+        assertEquals(85, viewModel.getTempoFlow().value.value)
+    }
+
+    @Test
+    fun changeTempoByStepIncreasesFromMultipleByStep() {
+        val viewModel = createViewModel()
+        viewModel.setTempo(Tempo(80))
+        viewModel.changeTempoByStep(5)
+        assertEquals(85, viewModel.getTempoFlow().value.value)
+    }
+
+    @Test
+    fun changeTempoByStepDecreasesToPreviousMultiple() {
+        val viewModel = createViewModel()
+        viewModel.setTempo(Tempo(84))
+        viewModel.changeTempoByStep(-5)
+        assertEquals(80, viewModel.getTempoFlow().value.value)
+    }
+
+    @Test
+    fun changeTempoByStepDecreasesFromMultipleByStep() {
+        val viewModel = createViewModel()
+        viewModel.setTempo(Tempo(80))
+        viewModel.changeTempoByStep(-5)
+        assertEquals(75, viewModel.getTempoFlow().value.value)
+    }
+
+    @Test
+    fun changeTempoByStepClampedAtMin() {
+        val viewModel = createViewModel()
+        viewModel.setTempo(Tempo(Tempo.MIN_VALUE))
+        viewModel.changeTempoByStep(-5)
+        assertEquals(Tempo.MIN_VALUE, viewModel.getTempoFlow().value.value)
+    }
+
+    @Test
+    fun changeTempoByStepClampedAtMax() {
+        val viewModel = createViewModel()
+        viewModel.setTempo(Tempo(Tempo.MAX_VALUE))
+        viewModel.changeTempoByStep(5)
+        assertEquals(Tempo.MAX_VALUE, viewModel.getTempoFlow().value.value)
+    }
+
     // --- tapTempo ---
 
     @Test
