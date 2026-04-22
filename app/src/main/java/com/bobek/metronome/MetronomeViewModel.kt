@@ -27,6 +27,7 @@ import com.bobek.metronome.data.Sound
 import com.bobek.metronome.data.Subdivisions
 import com.bobek.metronome.data.Tempo
 import com.bobek.metronome.data.Tick
+import com.bobek.metronome.data.TickType
 import com.bobek.metronome.settings.SettingsRepository
 import kotlin.time.TimeSource
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -68,6 +69,9 @@ interface IMetronomeViewModel {
     fun getPlayingFlow(): StateFlow<Boolean>
     fun setPlaying(playing: Boolean)
     fun startStop()
+    fun getSpeedUpStateFlow(): StateFlow<SpeedUpState>
+    fun enableSpeedUp(config: SpeedUpConfig)
+    fun handleSpeedUpButtonClick()
     fun getConnectedFlow(): StateFlow<Boolean>
     fun getTickFlow(): SharedFlow<Tick>
     fun setMetronomeService(metronomeService: IMetronomeService?)
@@ -96,6 +100,8 @@ class MetronomeViewModel @Inject constructor(
 
     private val playingFlow = MutableStateFlow(false)
 
+    private val speedUpStateFlow = MutableStateFlow(SpeedUpState())
+
     private val connectedFlow = MutableStateFlow(false)
 
     private val tickFlow = MutableSharedFlow<Tick>(
@@ -111,6 +117,13 @@ class MetronomeViewModel @Inject constructor(
 
     private var serviceFlowJobs: List<Job> = emptyList()
 
+    private val speedUpController = SpeedUpController(
+        stateFlow = speedUpStateFlow,
+        getTempo = { tempoFlow.value },
+        setTempo = { tempoFlow.value = it },
+        setPlaying = { playingFlow.value = it }
+    )
+
     init {
         viewModelScope.launch {
             initFromSettings()
@@ -118,6 +131,7 @@ class MetronomeViewModel @Inject constructor(
 
         setupFlowsToMetronomeService()
         setupFlowsToSettings()
+        setupSpeedUpController()
     }
 
     private suspend fun initFromSettings() {
@@ -182,6 +196,15 @@ class MetronomeViewModel @Inject constructor(
         viewModelScope.launch {
             nightModeFlow.drop(1).debounce(SETTINGS_DEBOUNCE_MILLIS)
                 .collect { settingsRepository.setNightMode(it) }
+        }
+    }
+
+    private fun setupSpeedUpController() {
+        viewModelScope.launch {
+            playingFlow.collect { speedUpController.onPlayingChanged(it) }
+        }
+        viewModelScope.launch {
+            tickFlow.collect { speedUpController.onTick(it) }
         }
     }
 
@@ -290,6 +313,16 @@ class MetronomeViewModel @Inject constructor(
         this.playingFlow.value = this.playingFlow.value.not()
     }
 
+    override fun getSpeedUpStateFlow(): StateFlow<SpeedUpState> = speedUpStateFlow
+
+    override fun enableSpeedUp(config: SpeedUpConfig) {
+        speedUpController.enable(config)
+    }
+
+    override fun handleSpeedUpButtonClick() {
+        speedUpController.onButtonClick()
+    }
+
     override fun getConnectedFlow(): StateFlow<Boolean> = connectedFlow
 
     override fun getTickFlow(): SharedFlow<Tick> = tickFlow
@@ -375,7 +408,146 @@ class ComposeMetronomeViewModel(
     override fun getPlayingFlow(): StateFlow<Boolean> = MutableStateFlow(playing)
     override fun setPlaying(playing: Boolean) = Unit
     override fun startStop() = Unit
+    override fun getSpeedUpStateFlow(): StateFlow<SpeedUpState> = MutableStateFlow(SpeedUpState())
+    override fun enableSpeedUp(config: SpeedUpConfig) = Unit
+    override fun handleSpeedUpButtonClick() = Unit
     override fun getConnectedFlow(): StateFlow<Boolean> = MutableStateFlow(connected)
     override fun getTickFlow(): SharedFlow<Tick> = MutableSharedFlow()
     override fun setMetronomeService(metronomeService: IMetronomeService?) = Unit
+}
+
+data class SpeedUpConfig(
+    val countInBars: Int = 2,
+    val barsPerStep: Int = 2,
+    val tempoIncrement: Int = 5,
+    val finalTempo: Int = 120
+)
+
+data class SpeedUpState(
+    val enabled: Boolean = false,
+    val playing: Boolean = false,
+    val phase: SpeedUpPhase = SpeedUpPhase.COUNT_IN,
+    val step: Int = 1,
+    val bar: Int = 0
+) {
+    val label: String
+        get() = when (phase) {
+            SpeedUpPhase.COUNT_IN -> "Count-in"
+            SpeedUpPhase.STEP -> "Step $step"
+            SpeedUpPhase.FINAL -> "Final"
+        }
+
+    val barText: String
+        get() = bar.toString()
+}
+
+enum class SpeedUpPhase {
+    COUNT_IN,
+    STEP,
+    FINAL
+}
+
+private class SpeedUpController(
+    private val stateFlow: MutableStateFlow<SpeedUpState>,
+    private val getTempo: () -> Tempo,
+    private val setTempo: (Tempo) -> Unit,
+    private val setPlaying: (Boolean) -> Unit
+) {
+    private var config: SpeedUpConfig = SpeedUpConfig()
+    private var startTempo: Tempo? = null
+    private var previousPlaying = false
+
+    fun enable(config: SpeedUpConfig) {
+        this.config = config.coerce()
+        startTempo = null
+        previousPlaying = false
+        stateFlow.value = SpeedUpState(enabled = true)
+    }
+
+    fun onButtonClick() {
+        val state = stateFlow.value
+        if (!state.enabled) return
+
+        if (state.playing) {
+            setPlaying(false)
+        } else {
+            startTempo = null
+            previousPlaying = false
+            stateFlow.value = SpeedUpState()
+        }
+    }
+
+    fun onPlayingChanged(playing: Boolean) {
+        val state = stateFlow.value
+        if (!state.enabled) {
+            previousPlaying = playing
+            return
+        }
+
+        if (playing && !previousPlaying) {
+            startTempo = getTempo()
+            stateFlow.value = SpeedUpState(enabled = true, playing = true)
+        }
+
+        if (!playing && previousPlaying) {
+            startTempo?.let(setTempo)
+            stateFlow.value = SpeedUpState(enabled = true)
+        }
+
+        previousPlaying = playing
+    }
+
+    fun onTick(tick: Tick) {
+        val state = stateFlow.value
+        if (!state.enabled || !state.playing || tick.beat != 1 || tick.type == TickType.SUB) return
+
+        val shouldIncreaseTempo = state.shouldIncreaseTempo(config)
+        val nextState = state.next(config)
+
+        stateFlow.value = if (shouldIncreaseTempo && getTempo().value < config.finalTempo) {
+            val nextTempo = (getTempo().value + config.tempoIncrement).coerceAtMost(config.finalTempo)
+            setTempo(Tempo(nextTempo))
+            if (nextTempo >= config.finalTempo) {
+                nextState.copy(phase = SpeedUpPhase.FINAL)
+            } else {
+                nextState
+            }
+        } else if (getTempo().value >= config.finalTempo && nextState.phase == SpeedUpPhase.STEP) {
+            nextState.copy(phase = SpeedUpPhase.FINAL)
+        } else {
+            nextState
+        }
+    }
+
+    private fun SpeedUpConfig.coerce(): SpeedUpConfig = SpeedUpConfig(
+        countInBars = countInBars.coerceAtLeast(0),
+        barsPerStep = barsPerStep.coerceAtLeast(1),
+        tempoIncrement = tempoIncrement.coerceAtLeast(1),
+        finalTempo = finalTempo.coerceIn(Tempo.MIN_VALUE, Tempo.MAX_VALUE)
+    )
+
+    private fun SpeedUpState.next(config: SpeedUpConfig): SpeedUpState = when (phase) {
+        SpeedUpPhase.COUNT_IN -> {
+            val nextBar = bar + 1
+            if (nextBar > config.countInBars) {
+                copy(phase = SpeedUpPhase.STEP, step = 1, bar = 1)
+            } else {
+                copy(bar = nextBar)
+            }
+        }
+
+        SpeedUpPhase.STEP -> {
+            val nextBar = bar + 1
+            if (nextBar > config.barsPerStep) {
+                copy(step = step + 1, bar = 1)
+            } else {
+                copy(bar = nextBar)
+            }
+        }
+
+        SpeedUpPhase.FINAL -> copy(bar = bar + 1)
+    }
+
+    private fun SpeedUpState.shouldIncreaseTempo(config: SpeedUpConfig): Boolean =
+        phase == SpeedUpPhase.STEP && bar >= config.barsPerStep
 }

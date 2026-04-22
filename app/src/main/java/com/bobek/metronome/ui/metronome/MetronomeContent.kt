@@ -83,6 +83,8 @@ import androidx.compose.ui.unit.dp
 import com.bobek.metronome.IMetronomeViewModel
 import com.bobek.metronome.ComposeMetronomeViewModel
 import com.bobek.metronome.R
+import com.bobek.metronome.SpeedUpConfig
+import com.bobek.metronome.SpeedUpState
 import com.bobek.metronome.data.Beats
 import com.bobek.metronome.data.Subdivisions
 import com.bobek.metronome.data.Tempo
@@ -99,16 +101,26 @@ fun MetronomeContent(viewModel: IMetronomeViewModel = ComposeMetronomeViewModel(
     var speedUpInput by rememberSaveable(stateSaver = SpeedUpInput.Saver) {
         mutableStateOf(SpeedUpInput())
     }
+    val speedUpState by viewModel.getSpeedUpStateFlow().collectAsState()
+    val onSpeedUpClick = {
+        if (speedUpState.enabled) {
+            viewModel.handleSpeedUpButtonClick()
+        } else {
+            showSpeedUpSheet = true
+        }
+    }
 
     if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
         LandscapeContent(
             viewModel = viewModel,
-            onSpeedUpClick = { showSpeedUpSheet = true }
+            speedUpState = speedUpState,
+            onSpeedUpClick = onSpeedUpClick
         )
     } else {
         PortraitContent(
             viewModel = viewModel,
-            onSpeedUpClick = { showSpeedUpSheet = true }
+            speedUpState = speedUpState,
+            onSpeedUpClick = onSpeedUpClick
         )
     }
 
@@ -116,7 +128,10 @@ fun MetronomeContent(viewModel: IMetronomeViewModel = ComposeMetronomeViewModel(
         SpeedUpBottomSheet(
             input = speedUpInput,
             onInputChange = { speedUpInput = it },
-            onApply = { showSpeedUpSheet = false },
+            onApply = {
+                viewModel.enableSpeedUp(speedUpInput.toConfig())
+                showSpeedUpSheet = false
+            },
             onDismiss = { showSpeedUpSheet = false }
         )
     }
@@ -126,6 +141,7 @@ fun MetronomeContent(viewModel: IMetronomeViewModel = ComposeMetronomeViewModel(
 @Composable
 private fun LandscapeContent(
     viewModel: IMetronomeViewModel,
+    speedUpState: SpeedUpState,
     onSpeedUpClick: () -> Unit
 ) {
     var fiveStepTempoChange by rememberSaveable { mutableStateOf(false) }
@@ -222,10 +238,17 @@ private fun LandscapeContent(
                             iconSize = dimensionResource(R.dimen.button_icon_size)
                         )
                         SpeedUpButton(
+                            state = speedUpState,
                             onClick = onSpeedUpClick,
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
-                                .metronomeHalfButtonSize()
+                                .then(
+                                    if (speedUpState.enabled && speedUpState.playing) {
+                                        Modifier.metronomeFullButtonSize()
+                                    } else {
+                                        Modifier.metronomeHalfButtonSize()
+                                    }
+                                )
                         )
                     }
                 }
@@ -237,6 +260,7 @@ private fun LandscapeContent(
 @Composable
 private fun PortraitContent(
     viewModel: IMetronomeViewModel,
+    speedUpState: SpeedUpState,
     onSpeedUpClick: () -> Unit
 ) {
     var fiveStepTempoChange by rememberSaveable { mutableStateOf(false) }
@@ -339,8 +363,13 @@ private fun PortraitContent(
                 contentAlignment = Alignment.Center
             ) {
                 SpeedUpButton(
+                    state = speedUpState,
                     onClick = onSpeedUpClick,
-                    modifier = Modifier.metronomeHalfButtonSize()
+                    modifier = if (speedUpState.enabled && speedUpState.playing) {
+                        Modifier.metronomeFullButtonSize()
+                    } else {
+                        Modifier.metronomeHalfButtonSize()
+                    }
                 )
             }
         }
@@ -532,20 +561,63 @@ private fun TapTempoButton(
 
 @Composable
 private fun SpeedUpButton(
+    state: SpeedUpState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    FilledTonalIconButton(
-        onClick = onClick,
-        modifier = modifier,
-        shape = metronomeButtonShape()
+    if (state.enabled) {
+        FilledIconButton(
+            onClick = onClick,
+            modifier = modifier,
+            shape = metronomeButtonShape(),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+            )
+        ) {
+            if (state.playing) {
+                SpeedUpButtonProgress(state)
+            } else {
+                SpeedUpButtonIcon()
+            }
+        }
+    } else {
+        FilledTonalIconButton(
+            onClick = onClick,
+            modifier = modifier,
+            shape = metronomeButtonShape()
+        ) {
+            SpeedUpButtonIcon()
+        }
+    }
+}
+
+@Composable
+private fun SpeedUpButtonProgress(state: SpeedUpState) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = Icons.Filled.Speed,
-            contentDescription = "Speed up",
-            modifier = Modifier.size(dimensionResource(R.dimen.button_icon_size) / 1.5f)
+        Text(
+            text = state.label,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelLarge
+        )
+        Text(
+            text = state.barText,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleMedium
         )
     }
+}
+
+@Composable
+private fun SpeedUpButtonIcon() {
+    Icon(
+        imageVector = Icons.Filled.Speed,
+        contentDescription = "Speed up",
+        modifier = Modifier.size(dimensionResource(R.dimen.button_icon_size) / 1.5f)
+    )
 }
 
 @Composable
@@ -772,10 +844,10 @@ private fun SpeedUpNumberField(
 }
 
 private data class SpeedUpInput(
-    val countInBars: String = "",
-    val barsPerStep: String = "",
-    val tempoIncrement: String = "",
-    val maximumBpm: String = ""
+    val countInBars: String = "2",
+    val barsPerStep: String = "2",
+    val tempoIncrement: String = "5",
+    val maximumBpm: String = "120"
 ) {
     companion object {
         val Saver = listSaver<SpeedUpInput, String>(
@@ -799,6 +871,13 @@ private data class SpeedUpInput(
     }
 }
 
+private fun SpeedUpInput.toConfig(): SpeedUpConfig = SpeedUpConfig(
+    countInBars = countInBars.toIntOrNull() ?: SpeedUpConfig().countInBars,
+    barsPerStep = barsPerStep.toIntOrNull() ?: SpeedUpConfig().barsPerStep,
+    tempoIncrement = tempoIncrement.toIntOrNull() ?: SpeedUpConfig().tempoIncrement,
+    finalTempo = maximumBpm.toIntOrNull() ?: SpeedUpConfig().finalTempo
+)
+
 @Composable
 private fun metronomeButtonShape(): RoundedCornerShape =
     RoundedCornerShape(dimensionResource(R.dimen.button_corner_shape))
@@ -814,4 +893,11 @@ private fun Modifier.metronomeHalfButtonSize(): Modifier = this
     .size(
         width = dimensionResource(R.dimen.button_width) / 2,
         height = dimensionResource(R.dimen.button_height) / 2
+    )
+
+@Composable
+private fun Modifier.metronomeFullButtonSize(): Modifier = this
+    .size(
+        width = dimensionResource(R.dimen.button_width),
+        height = dimensionResource(R.dimen.button_height)
     )

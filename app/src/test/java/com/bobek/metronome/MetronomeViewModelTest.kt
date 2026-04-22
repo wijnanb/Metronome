@@ -25,6 +25,7 @@ import com.bobek.metronome.data.Sound
 import com.bobek.metronome.data.Subdivisions
 import com.bobek.metronome.data.Tempo
 import com.bobek.metronome.data.Tick
+import com.bobek.metronome.data.TickType
 import com.bobek.metronome.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,6 +37,7 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -327,6 +329,74 @@ class MetronomeViewModelTest {
         assertFalse(viewModel.getPlayingFlow().value)
     }
 
+    // --- speed up ---
+
+    @Test
+    fun enableSpeedUpSetsStateEnabled() {
+        val viewModel = createViewModel()
+        viewModel.enableSpeedUp(SpeedUpConfig())
+        assertTrue(viewModel.getSpeedUpStateFlow().value.enabled)
+    }
+
+    @Test
+    fun speedUpIncreasesTempoAfterStepLength() = runTest(testDispatcher) {
+        val viewModel = createViewModel()
+        val service = FakeMetronomeService()
+        viewModel.setMetronomeService(service)
+        viewModel.setTempo(Tempo(100))
+        viewModel.enableSpeedUp(SpeedUpConfig(countInBars = 2, barsPerStep = 2, tempoIncrement = 5, finalTempo = 120))
+        viewModel.setPlaying(true)
+        runCurrent()
+
+        service.emitBarTicks(5)
+
+        assertEquals(105, viewModel.getTempoFlow().value.value)
+        assertEquals("Step 2", viewModel.getSpeedUpStateFlow().value.label)
+        assertEquals("1", viewModel.getSpeedUpStateFlow().value.barText)
+    }
+
+    @Test
+    fun speedUpPauseResetsTempoToSessionStart() = runTest(testDispatcher) {
+        val viewModel = createViewModel()
+        val service = FakeMetronomeService()
+        viewModel.setMetronomeService(service)
+        viewModel.setTempo(Tempo(100))
+        viewModel.enableSpeedUp(SpeedUpConfig(countInBars = 0, barsPerStep = 1, tempoIncrement = 5, finalTempo = 120))
+        viewModel.setPlaying(true)
+        runCurrent()
+
+        service.emitBarTicks(2)
+        assertEquals(105, viewModel.getTempoFlow().value.value)
+
+        viewModel.setPlaying(false)
+        runCurrent()
+
+        assertEquals(100, viewModel.getTempoFlow().value.value)
+        assertEquals("Count-in", viewModel.getSpeedUpStateFlow().value.label)
+    }
+
+    @Test
+    fun speedUpSecondPlayRestartsAtCountIn() = runTest(testDispatcher) {
+        val viewModel = createViewModel()
+        val service = FakeMetronomeService()
+        viewModel.setMetronomeService(service)
+        viewModel.setTempo(Tempo(100))
+        viewModel.enableSpeedUp(SpeedUpConfig(countInBars = 1, barsPerStep = 1, tempoIncrement = 100, finalTempo = 105))
+        viewModel.setPlaying(true)
+        runCurrent()
+        service.emitBarTicks(3)
+        assertEquals("Final", viewModel.getSpeedUpStateFlow().value.label)
+
+        viewModel.setPlaying(false)
+        runCurrent()
+        viewModel.setPlaying(true)
+        runCurrent()
+
+        assertEquals("Count-in", viewModel.getSpeedUpStateFlow().value.label)
+        service.emitBarTicks(2)
+        assertEquals("Step 1", viewModel.getSpeedUpStateFlow().value.label)
+    }
+
     // --- setMetronomeService ---
 
     @Test
@@ -522,4 +592,10 @@ private class FakeMetronomeService(
 
     override fun getTickFlow(): SharedFlow<Tick> = tickFlow
     override fun getRefreshFlow(): SharedFlow<Unit> = refreshFlow
+
+    suspend fun emitBarTicks(count: Int) {
+        repeat(count) {
+            tickFlow.emit(Tick(1, TickType.STRONG, false))
+        }
+    }
 }
