@@ -38,15 +38,20 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,6 +60,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,16 +95,39 @@ import kotlin.math.ceil
 @PreviewScreenSizes
 @OptIn(ExperimentalMaterial3Api::class)
 fun MetronomeContent(viewModel: IMetronomeViewModel = ComposeMetronomeViewModel(connected = true)) {
+    var showSpeedUpSheet by rememberSaveable { mutableStateOf(false) }
+    var speedUpInput by rememberSaveable(stateSaver = SpeedUpInput.Saver) {
+        mutableStateOf(SpeedUpInput())
+    }
+
     if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-        LandscapeContent(viewModel)
+        LandscapeContent(
+            viewModel = viewModel,
+            onSpeedUpClick = { showSpeedUpSheet = true }
+        )
     } else {
-        PortraitContent(viewModel)
+        PortraitContent(
+            viewModel = viewModel,
+            onSpeedUpClick = { showSpeedUpSheet = true }
+        )
+    }
+
+    if (showSpeedUpSheet) {
+        SpeedUpBottomSheet(
+            input = speedUpInput,
+            onInputChange = { speedUpInput = it },
+            onApply = { showSpeedUpSheet = false },
+            onDismiss = { showSpeedUpSheet = false }
+        )
     }
 
 }
 
 @Composable
-private fun LandscapeContent(viewModel: IMetronomeViewModel) {
+private fun LandscapeContent(
+    viewModel: IMetronomeViewModel,
+    onSpeedUpClick: () -> Unit
+) {
     var fiveStepTempoChange by rememberSaveable { mutableStateOf(false) }
 
     Row(modifier = Modifier.fillMaxSize()) {
@@ -192,6 +221,12 @@ private fun LandscapeContent(viewModel: IMetronomeViewModel) {
                             modifier = Modifier.metronomeButtonSize(),
                             iconSize = dimensionResource(R.dimen.button_icon_size)
                         )
+                        SpeedUpButton(
+                            onClick = onSpeedUpClick,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .metronomeHalfButtonSize()
+                        )
                     }
                 }
             }
@@ -200,7 +235,10 @@ private fun LandscapeContent(viewModel: IMetronomeViewModel) {
 }
 
 @Composable
-private fun PortraitContent(viewModel: IMetronomeViewModel) {
+private fun PortraitContent(
+    viewModel: IMetronomeViewModel,
+    onSpeedUpClick: () -> Unit
+) {
     var fiveStepTempoChange by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -296,7 +334,15 @@ private fun PortraitContent(viewModel: IMetronomeViewModel) {
                     iconSize = dimensionResource(R.dimen.button_icon_size)
                 )
             }
-            Box(modifier = Modifier.weight(1f))
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                SpeedUpButton(
+                    onClick = onSpeedUpClick,
+                    modifier = Modifier.metronomeHalfButtonSize()
+                )
+            }
         }
     }
 }
@@ -485,6 +531,24 @@ private fun TapTempoButton(
 }
 
 @Composable
+private fun SpeedUpButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        modifier = modifier,
+        shape = metronomeButtonShape()
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Speed,
+            contentDescription = "Speed up",
+            modifier = Modifier.size(dimensionResource(R.dimen.button_icon_size) / 1.5f)
+        )
+    }
+}
+
+@Composable
 private fun IncrementTempoButton(
     viewModel: IMetronomeViewModel,
     fiveStepTempoChange: Boolean,
@@ -619,6 +683,120 @@ private fun TempoStepToggleButtonLabel() {
         text = "±5",
         style = MaterialTheme.typography.titleMedium
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpeedUpBottomSheet(
+    input: SpeedUpInput,
+    onInputChange: (SpeedUpInput) -> Unit,
+    onApply: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = "Start with a count-in, repeat each tempo for a number of bars, then increase until the maximum tempo is reached.",
+                style = MaterialTheme.typography.bodyLarge
+            )
+
+            SpeedUpNumberField(
+                value = input.countInBars,
+                onValueChange = { onInputChange(input.copy(countInBars = it)) },
+                label = "Count-in bars",
+                placeholder = "Bars before first step"
+            )
+
+            SpeedUpNumberField(
+                value = input.barsPerStep,
+                onValueChange = { onInputChange(input.copy(barsPerStep = it)) },
+                label = "Step length (bars)",
+                placeholder = "Number of bars in each step"
+            )
+
+            SpeedUpNumberField(
+                value = input.tempoIncrement,
+                onValueChange = { onInputChange(input.copy(tempoIncrement = it)) },
+                label = "Tempo increment",
+                placeholder = "Tempo increase per step"
+            )
+
+            SpeedUpNumberField(
+                value = input.maximumBpm,
+                onValueChange = { onInputChange(input.copy(maximumBpm = it)) },
+                label = "Final tempo",
+                placeholder = "Target tempo to reach"
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+                Button(onClick = onApply) {
+                    Text("Apply")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedUpNumberField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    placeholder: String
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onValueChange(it.filter(Char::isDigit)) },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        placeholder = { Text(placeholder) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true
+    )
+}
+
+private data class SpeedUpInput(
+    val countInBars: String = "",
+    val barsPerStep: String = "",
+    val tempoIncrement: String = "",
+    val maximumBpm: String = ""
+) {
+    companion object {
+        val Saver = listSaver<SpeedUpInput, String>(
+            save = {
+                listOf(
+                    it.countInBars,
+                    it.barsPerStep,
+                    it.tempoIncrement,
+                    it.maximumBpm
+                )
+            },
+            restore = {
+                SpeedUpInput(
+                    countInBars = it[0],
+                    barsPerStep = it[1],
+                    tempoIncrement = it[2],
+                    maximumBpm = it[3]
+                )
+            }
+        )
+    }
 }
 
 @Composable
